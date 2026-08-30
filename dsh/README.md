@@ -28,4 +28,20 @@ dsh plugin --profile web add @soluna-harness/install
 
 The package's `dsh.bundle.patch` inserts one host-plane Cordis plugin. It registers the ten `soluna_*` tools and a scoped orchestration prompt section for every session in that profile. It publishes no service, does not modify shipped presets, and does not alter the host sandbox or approval policy.
 
-Soluna's v0.1 DSH mode uses the existing Codex execution backend for Sol/Luna/Terra model calls, so `codex` must be installed and authenticated. Persistent run state remains under `${XDG_STATE_HOME:-~/.local/state}/soluna`.
+## Native model execution
+
+The plugin injects DSH's `subagents` and `llm` services. Sol, Luna, and Terra execute as in-process Harness child agents, so their requests follow the active DSH provider, OAuth lifecycle, agent loop, tools, sandbox, approvals, and cancellation. Defaults:
+
+```text
+model provider:    openai-codex   (Codex Connect)
+subagent provider: spawn
+```
+
+Optional environment overrides:
+
+```bash
+export SOLUNA_DSH_MODEL_PROVIDER=openai-codex
+export SOLUNA_DSH_SUBAGENT_PROVIDER=spawn
+```
+
+Install and authenticate `dsh-codex-connect` (or configure another provider route) in the same DSH profile before running a live doctor check. The external `codex` executable remains the standalone CLI/MCP fallback, but the native DSH plugin path does not require it. Persistent run state remains under `${XDG_STATE_HOME:-~/.local/state}/soluna`.

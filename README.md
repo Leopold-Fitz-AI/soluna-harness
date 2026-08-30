@@ -49,9 +49,9 @@ Soluna turns that engineering discipline into a reusable orchestration layer:
 ### Requirements
 
 - Node.js `>=20`
-- An authenticated [Codex CLI](https://github.com/openai/codex) installation (`0.150.1` is the validated baseline)
-- Access to configured planning, implementation, and escalation routes; model availability is deployment-specific
-- Optional: DeepSeek Harness `0.1.x` (`0.1.0-rc.7` is the validated baseline)
+- For Codex CLI/MCP use: an authenticated [Codex CLI](https://github.com/openai/codex) installation (`0.150.1` is the validated baseline)
+- For native DSH use: DeepSeek Harness `0.1.x` (`0.1.0-rc.7` validated), an in-process `spawn` subagent provider, and an authenticated model provider such as Codex Connect's `openai-codex` route
+- Access to configured planning, implementation, and escalation model IDs; availability is deployment-specific
 
 ### Install from source
 
@@ -136,7 +136,7 @@ soluna_resume       soluna_status        soluna_cancel
 soluna_doctor
 ```
 
-> DSH `0.1.x` provides the native Cordis tool and prompt surface. Sol/Luna/Terra execution currently uses the hardened Codex CLI backend, so Codex authentication and model access are still required.
+> In DSH, Sol/Luna/Terra run as native in-process Harness subagents. Their model requests use Codex Connect's `openai-codex` provider by default, so DSH's OAuth connection, agent loop, tools, sandbox, approvals, and cancellation remain authoritative. The external Codex CLI is retained for standalone CLI/MCP use but is not required by this native DSH path. Override the routes with `SOLUNA_DSH_MODEL_PROVIDER` and `SOLUNA_DSH_SUBAGENT_PROVIDER` when needed.
 
 ## How it works
 
@@ -193,8 +193,9 @@ Each run contains an atomic `run.json` and append-only evidence logs for workers
 
 - profile-scoped package bundle;
 - ten native DSH Tool definitions with runtime output schemas;
+- a native `DshSubagentBackend` routed through the active Harness provider (`openai-codex` by default);
 - one scoped system-prompt section;
-- Cordis-fiber lifecycle and cancellation propagation;
+- host agent-loop, tool, sandbox, approval, OAuth, lifecycle, and cancellation reuse;
 - no sandbox, approval, credential, or shipped-preset modifications.
 
 Both surfaces share the same schemas, scheduler, persistence, token ledger, verification engine, and safety model.
@@ -296,13 +297,14 @@ src/workspace.ts      Git workspace evidence
 src/verification.ts   structured verification runner
 src/storage.ts        atomic persistent state and locking
 src/server.ts         MCP tool surface
+src/dsh-backend.ts    native DSH subagent execution backend
 dsh/plugin.js         native DeepSeek Harness Cordis tools
 ```
 
 ## Roadmap
 
 - Publish `@soluna-harness/install` to npm.
-- Add a DSH-native model execution backend alongside Codex exec.
+- Expand DSH-native backend compatibility beyond the validated Codex Connect/spawn route.
 - Expand cooperative native execution to multi-packet DAGs.
 - Add richer run visualization and cost reporting.
 - Validate additional operating systems and host versions in CI.

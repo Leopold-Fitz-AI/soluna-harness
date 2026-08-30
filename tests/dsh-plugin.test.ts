@@ -17,9 +17,11 @@ describe('DeepSeek Harness Cordis plugin', () => {
       apply({
         tools: { register(definition: typeof tools[number]) { tools.push(definition); return () => undefined; } },
         systemPrompt: { section(section: typeof sections[number]) { sections.push(section); return () => undefined; } },
+        subagents: { list: () => ['spawn'], start: async () => { throw new Error('unused'); } },
+        llm: {},
       });
       expect(name).toBe('soluna-harness-dsh');
-      expect(inject).toEqual(['tools', 'systemPrompt']);
+      expect(inject).toEqual(['tools', 'systemPrompt', 'subagents', 'llm']);
       expect(tools.map((tool) => tool.name).sort()).toEqual([
         'soluna_cancel', 'soluna_dispatch', 'soluna_doctor', 'soluna_plan', 'soluna_resume',
         'soluna_review', 'soluna_run', 'soluna_status', 'soluna_submit_plan', 'soluna_verify',

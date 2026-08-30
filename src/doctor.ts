@@ -35,6 +35,8 @@ export interface ModelDiagnosis {
   catalog: boolean;
   supportedEfforts: string[];
   effortSupported: boolean;
+  /** Whether the backend can apply the requested effort, not merely catalog-check it. */
+  effortApplied?: boolean;
   criticalEffortSupported?: boolean;
   smokeTested: boolean;
   available: boolean;
@@ -223,10 +225,103 @@ export interface DshDoctorReport {
   healthy: boolean;
   platform: { name: 'deepseek-harness'; installed: boolean; version?: string; pluginActive: boolean };
   codex: { installed: boolean; version?: string };
-  auth: { status: 'authenticated' | 'unknown' | 'unauthenticated' };
+  auth: { status: 'authenticated' | 'unknown' | 'unauthenticated'; source?: 'codex-cli' | 'live-model-smoke' | 'not-observed' };
   models: Record<string, ModelDiagnosis>;
-  backend: { kind: 'codex-exec'; ready: boolean };
+  backend: { kind: 'codex-exec'; ready: boolean } | { kind: 'dsh-subagent'; ready: boolean; provider: string; subagentProvider: string; cliFallback: boolean };
   state: { directory: string };
+}
+
+export interface DshNativeDoctorHost {
+  provider: string;
+  subagentProvider: string;
+  listProviders(): string[];
+  listSubagentProviders(): string[];
+  listModels(provider: string): Promise<readonly { id: string }[]>;
+  resolveModel(provider: string, model: string, signal?: AbortSignal): Promise<{ reasoning?: { efforts: readonly { id: string }[] } }>;
+  smoke?(model: string, effort: string): Promise<void>;
+}
+
+export interface DshNativeDoctorOptions {
+  host: DshNativeDoctorHost;
+  home?: string;
+  cwd?: string;
+  live?: boolean;
+  signal?: AbortSignal;
+  commandRunner?: DoctorCommand;
+  pluginActive?: boolean;
+}
+
+export async function doctorDshNative(options: DshNativeDoctorOptions): Promise<DshDoctorReport> {
+  const home = options.home ?? homedir();
+  const cwd = options.cwd ?? process.cwd();
+  const run = options.commandRunner ?? defaultRunner;
+  const callOptions = { env: { ...process.env }, ...(options.signal ? { signal: options.signal } : {}) };
+  const [dshVersion, codexVersion] = await Promise.all([
+    run('dsh', ['--version'], callOptions),
+    run('codex', ['--version'], callOptions),
+  ]);
+  const machinePolicy = await readToml('/etc/soluna/config.toml') ?? {};
+  const userPolicy = await readToml(join(home, '.config', 'soluna', 'config.toml')) ?? {};
+  const projectPolicy = await readToml(join(cwd, '.soluna.toml')) ?? {};
+  const policyModels = { ...table(machinePolicy.roleModels), ...table(userPolicy.roleModels), ...table(projectPolicy.roleModels) };
+  const policyEfforts = { ...table(machinePolicy.roleEfforts), ...table(userPolicy.roleEfforts), ...table(projectPolicy.roleEfforts) };
+  const providerAvailable = options.host.listProviders().includes(options.host.provider);
+  const subagentAvailable = options.host.listSubagentProviders().includes(options.host.subagentProvider);
+  let catalog: readonly { id: string }[] = [];
+  if (providerAvailable) {
+    try { catalog = await options.host.listModels(options.host.provider); } catch { /* exact model resolution below remains authoritative */ }
+  }
+  const models: Record<string, ModelDiagnosis> = {};
+  for (const [role, definition] of Object.entries(ROLES)) {
+    const roleKey = role === 'sol' ? 'Sol' : role === 'luna' ? 'Luna' : 'Terra';
+    const model = typeof policyModels[roleKey] === 'string' ? policyModels[roleKey] : definition.fallbackModel;
+    const requestedEffort = typeof policyEfforts[roleKey] === 'string' ? policyEfforts[roleKey] : definition.effort;
+    let resolved = false;
+    let supportedEfforts: string[] = [];
+    let error: string | undefined;
+    if (providerAvailable) {
+      try {
+        const info = await options.host.resolveModel(options.host.provider, model, options.signal);
+        resolved = true;
+        supportedEfforts = info.reasoning?.efforts.map((item) => item.id) ?? [];
+      } catch (cause) { error = cause instanceof Error ? cause.message : String(cause); }
+    } else error = `DSH model provider "${options.host.provider}" is not registered`;
+    const effortSupported = supportedEfforts.length === 0 || supportedEfforts.includes(requestedEffort);
+    const criticalEffortSupported = role !== 'sol' || supportedEfforts.length === 0 || supportedEfforts.includes('xhigh');
+    const diagnosis: ModelDiagnosis = {
+      model, requestedEffort, configured: true,
+      catalog: catalog.some((item) => item.id === model) || resolved,
+      supportedEfforts, effortSupported, effortApplied: false, criticalEffortSupported,
+      smokeTested: false,
+      available: providerAvailable && subagentAvailable && resolved && effortSupported && criticalEffortSupported,
+      ...(error ? { error } : {}),
+    };
+    if (options.live && diagnosis.available) {
+      diagnosis.smokeTested = true;
+      try {
+        if (!options.host.smoke) throw new Error('native live smoke callback is unavailable');
+        await options.host.smoke(model, requestedEffort);
+      } catch (cause) {
+        diagnosis.available = false;
+        diagnosis.error = cause instanceof Error ? cause.message : String(cause);
+      }
+    }
+    models[role] = diagnosis;
+  }
+  const pluginActive = options.pluginActive ?? true;
+  const backendReady = providerAvailable && subagentAvailable && Object.values(models).every((model) => model.available);
+  const installed = dshVersion.code === 0 || pluginActive;
+  return {
+    healthy: installed && pluginActive && backendReady,
+    platform: { name: 'deepseek-harness', installed, ...(dshVersion.code === 0 ? { version: dshVersion.stdout.trim().split(/\r?\n/)[0] || 'unknown' } : {}), pluginActive },
+    codex: { installed: codexVersion.code === 0, ...(codexVersion.code === 0 ? { version: codexVersion.stdout.trim().split(/\r?\n/)[0] || 'unknown' } : {}) },
+    auth: options.live
+      ? { status: backendReady ? 'authenticated' : 'unknown', source: 'live-model-smoke' }
+      : { status: 'unknown', source: 'not-observed' },
+    models,
+    backend: { kind: 'dsh-subagent', ready: backendReady, provider: options.host.provider, subagentProvider: options.host.subagentProvider, cliFallback: codexVersion.code === 0 },
+    state: { directory: process.env['XDG_STATE_HOME'] ? join(process.env['XDG_STATE_HOME'], 'soluna') : join(home, '.local', 'state', 'soluna') },
+  };
 }
 
 export async function doctorDsh(options: DshDoctorOptions = {}): Promise<DshDoctorReport> {

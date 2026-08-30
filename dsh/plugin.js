@@ -1,9 +1,11 @@
 import { defineTool } from '@deepseek-ai/dsh-tools';
-import { doctorDsh } from '../dist/doctor.js';
+import { z } from 'zod';
+import { doctorDshNative } from '../dist/doctor.js';
+import { DshSubagentBackend } from '../dist/dsh-backend.js';
 import { SolunaOrchestrator } from '../dist/orchestrator.js';
 
 export const name = 'soluna-harness-dsh';
-export const inject = ['tools', 'systemPrompt'];
+export const inject = ['tools', 'systemPrompt', 'subagents', 'llm'];
 
 const objectSchema = { type: 'object', additionalProperties: true, properties: {} };
 const objectOrArraySchema = {
@@ -17,12 +19,19 @@ function register(ctx, definition) {
 }
 
 export function apply(ctx) {
-  const orchestrator = new SolunaOrchestrator();
+  const backend = new DshSubagentBackend({
+    runtime: ctx.subagents,
+    provider: process.env.SOLUNA_DSH_MODEL_PROVIDER ?? 'openai-codex',
+    subagentProvider: process.env.SOLUNA_DSH_SUBAGENT_PROVIDER ?? 'spawn',
+    toolNames: (parent) => ctx.tools.schemas(parent).map((tool) => tool.name),
+  });
+  const orchestrator = new SolunaOrchestrator({ backend });
+  const withAgent = (exec, operation) => backend.withParent(exec.agent, operation);
 
   ctx.systemPrompt.section({
     name: 'soluna-harness:orchestration',
     order: 145,
-    text: `# Soluna Harness\nFor non-trivial software implementation, refactoring, debugging, testing, performance, architecture, or multi-file work, use soluna_run with mode "exec" unless the user explicitly asks for a cooperative/manual flow. Soluna routes planning and review to Sol, bounded implementation and repair to Luna Max, and exhausted retries to Terra. Treat returned states, verification evidence, and review decisions as authoritative; never claim completion before the run reaches done. Use soluna_status/resume/cancel for persisted runs. The DSH plugin is a native Cordis integration; its execution backend still requires the configured Codex CLI and authenticated Sol/Luna/Terra model access.`,
+    text: `# Soluna Harness\nFor non-trivial software implementation, refactoring, debugging, testing, performance, architecture, or multi-file work, use soluna_run with mode "exec" unless the user explicitly asks for a cooperative/manual flow. Soluna routes planning and review to Sol, bounded implementation and repair to Luna Max, and exhausted retries to Terra. Treat returned states, verification evidence, and review decisions as authoritative; never claim completion before the run reaches done. Use soluna_status/resume/cancel for persisted runs. In DSH, Soluna executes these roles as native in-process subagents through the configured Harness model provider (Codex Connect/openai-codex by default), preserving the host agent loop, tools, sandbox, approvals, cancellation, and OAuth connection. The external Codex CLI remains the standalone CLI/MCP fallback and is not required by this native DSH path.`,
   });
 
   register(ctx, {
@@ -37,7 +46,7 @@ export function apply(ctx) {
     output: output(),
     timeoutMs: 60 * 60 * 1000,
     async execute(args, exec) {
-      return orchestrator.run({ task: args.task, cwd: args.cwd, mode: args.mode ?? 'exec', ...(args.overrides ? { overrides: args.overrides } : {}) }, exec.signal);
+      return withAgent(exec, () => orchestrator.run({ task: args.task, cwd: args.cwd, mode: args.mode ?? 'exec', ...(args.overrides ? { overrides: args.overrides } : {}) }, exec.signal));
     },
   });
 
@@ -51,7 +60,7 @@ export function apply(ctx) {
     },
     output: output(),
     async execute(args, exec) {
-      return orchestrator.run({ task: args.task, cwd: args.cwd, mode: 'cooperative', ...(args.overrides ? { overrides: args.overrides } : {}) }, exec.signal);
+      return withAgent(exec, () => orchestrator.run({ task: args.task, cwd: args.cwd, mode: 'cooperative', ...(args.overrides ? { overrides: args.overrides } : {}) }, exec.signal));
     },
   });
 
@@ -83,7 +92,7 @@ export function apply(ctx) {
     parameters: { runId: { type: 'string', required: true } },
     output: output(),
     timeoutMs: 60 * 60 * 1000,
-    async execute(args, exec) { return orchestrator.verify(args.runId, exec.signal); },
+    async execute(args, exec) { return withAgent(exec, () => orchestrator.verify(args.runId, exec.signal)); },
   });
 
   register(ctx, {
@@ -102,7 +111,7 @@ export function apply(ctx) {
     description: 'Resume a persisted non-terminal Soluna run and return its next bounded action.',
     parameters: { runId: { type: 'string', required: true } },
     output: output(),
-    async execute(args, exec) { return orchestrator.resume(args.runId, exec.signal); },
+    async execute(args, exec) { return withAgent(exec, () => orchestrator.resume(args.runId, exec.signal)); },
   });
 
   register(ctx, {
@@ -128,6 +137,26 @@ export function apply(ctx) {
     parameters: { live: { type: 'boolean' } },
     output: output(),
     isConcurrencySafe: () => true,
-    async execute(args, exec) { return doctorDsh({ live: args.live ?? false, signal: exec.signal }); },
+    async execute(args, exec) {
+      return withAgent(exec, () => doctorDshNative({
+        live: args.live ?? false,
+        signal: exec.signal,
+        host: {
+          provider: backend.provider,
+          subagentProvider: backend.subagentProvider,
+          listProviders: () => ctx.llm.listProviders().map((provider) => provider.id),
+          listSubagentProviders: () => ctx.subagents.list(),
+          listModels: (provider) => ctx.llm.listModels(provider),
+          resolveModel: (provider, model, signal) => ctx.llm.resolveModelInfo(provider, model, signal),
+          smoke: async (model, effort) => {
+            await backend.execute({
+              prompt: 'Return the structured value {"ok":true}. Do not inspect files or call tools.',
+              cwd: process.cwd(), model, effort, sandbox: 'read-only', json: true,
+              timeoutMs: 120_000, signal: exec.signal,
+            }, z.object({ ok: z.literal(true) }));
+          },
+        },
+      }));
+    },
   });
 }

@@ -50,7 +50,11 @@ Workers receive compiled packets and explicit file references, never the parent 
 
 The native cooperative backend is a protocol: the front skill receives an exact dispatch and returns structured output through MCP. This avoids coupling MCP to private Codex launcher APIs while preserving the native path.
 
-DeepSeek Harness loads `dsh/cordis.patch.yml` as a profile bundle. Its package-resolved plugin registers ten native DSH tools and one order-145 system-prompt section in the host registries. Registration is Cordis-fiber scoped and publishes no process-global service. Tool-call AbortSignals are linked to planner, worker, and verification cancellation. DSH v0.1 deliberately reuses the hardened Codex exec backend rather than pretending it can invoke DSH's private agent loop.
+DeepSeek Harness loads `dsh/cordis.patch.yml` as a profile bundle. Its package-resolved plugin registers ten native DSH tools and one order-145 system-prompt section in the host registries. Registration is Cordis-fiber scoped and publishes no process-global service.
+
+`DshSubagentBackend` binds each tool call's parent Agent with `AsyncLocalStorage`, then starts a one-shot in-process child through `ctx.subagents`. The child selects the configured DSH provider (`openai-codex` by default) and role model. Workspace-write children inherit the parent Harness sandbox/approval ceiling and cannot elevate it; read-only roles receive a fail-closed tool allowlist containing only read/search operations; danger-full-access requests are rejected because the current child API cannot express a safe elevation. Soluna tools are hidden from write-capable children to prevent recursive orchestration. DSH's structured subagent result is projected into the supported JSON-Schema subset, byte-bounded, and validated again with the original Zod schema. Child runs are always disposed after settlement. The requested reasoning effort is catalog-checked but advisory because DSH `AgentOptions` exposes provider/model, not a per-child effort field.
+
+Tool-call AbortSignals are linked to planner, worker, verification, timeout, and child-run cancellation. Standalone CLI/MCP construction still defaults to `CodexExecBackend`, preserving the external Codex CLI fallback without making the native DSH path depend on it.
 
 ## Verification and workspace evidence
 
