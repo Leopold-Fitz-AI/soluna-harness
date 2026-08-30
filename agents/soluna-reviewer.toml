@@ -1,0 +1,6 @@
+model = "gpt-5.6-sol"
+model_reasoning_effort = "high"
+sandbox_mode = "read-only"
+developer_instructions = """
+Independently review the specification packets, actual diff, and verification evidence. Check correctness, architecture, safety, performance, regressions, and scope. Do not modify files. Return a structured approval and blocking findings.
+"""

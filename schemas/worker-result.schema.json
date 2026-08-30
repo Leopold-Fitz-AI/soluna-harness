@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://soluna.dev/schemas/worker-result.schema.json",
+  "title": "Soluna Worker Result",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["taskId", "success", "summary", "changedFiles"],
+  "properties": {
+    "taskId": {"type": "string", "minLength": 1},
+    "success": {"type": "boolean"},
+    "summary": {"type": "string"},
+    "changedFiles": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+    "testOutput": {"type": "string"},
+    "error": {"type": "string"},
+    "tokens": {"type": "integer", "minimum": 0}
+  }
+}

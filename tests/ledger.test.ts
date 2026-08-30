@@ -1,0 +1,2 @@
+import { describe, expect, it } from 'vitest'; import { TokenLedger } from '../src/ledger.js'
+describe('ledger',()=>{it('reports usage and only priced costs',()=>{const l=new TokenLedger();l.add({runId:'r',inputTokens:2,outputTokens:3,cachedTokens:1});expect(l.metrics()).toMatchObject({totalTokens:6});expect(l.metrics().cost).toBeUndefined();l.add({runId:'r',inputTokens:2,outputTokens:3,cachedTokens:0,rates:{input:.01,output:.02}});expect(l.metrics('r').cost).toBeCloseTo(.08)})})

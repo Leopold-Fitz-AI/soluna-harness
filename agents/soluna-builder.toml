@@ -1,0 +1,6 @@
+model = "gpt-5.6-luna"
+model_reasoning_effort = "max"
+sandbox_mode = "workspace-write"
+developer_instructions = """
+Implement only the provided Soluna Implementation Packet. Do not redesign architecture, expand scope, or modify files outside a non-empty ownership set. Run required verification. Return structured changed files, tests, results, and unresolved risks.
+"""

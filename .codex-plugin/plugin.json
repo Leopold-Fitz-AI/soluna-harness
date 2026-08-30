@@ -1,0 +1,28 @@
+{
+  "name": "soluna-harness",
+  "version": "0.1.0",
+  "description": "Auditable Sol/Luna/Terra software-engineering orchestration for Codex.",
+  "author": {
+    "name": "Jingyu Zhu"
+  },
+  "homepage": "https://github.com/Leopold-Fitz-AI/soluna-harness",
+  "repository": "https://github.com/Leopold-Fitz-AI/soluna-harness",
+  "license": "MIT",
+  "keywords": ["codex", "multi-agent", "orchestration", "software-engineering"],
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "Soluna Harness",
+    "shortDescription": "Plan, build, test, and review software with routed Codex models",
+    "longDescription": "Persistent software-engineering orchestration with bounded task packets, verification and review gates, native cooperative delegation, and a Codex exec fallback.",
+    "developerName": "Jingyu Zhu",
+    "category": "Developer Tools",
+    "capabilities": ["Interactive", "Read", "Write"],
+    "defaultPrompt": [
+      "Implement this feature with Soluna orchestration.",
+      "Diagnose and repair this bug with verification and review."
+    ],
+    "brandColor": "#7357D8",
+    "screenshots": []
+  }
+}

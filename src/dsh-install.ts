@@ -1,0 +1,169 @@
+import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { lstat, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+
+const execFileAsync = promisify(execFile);
+const PACKAGE_NAME = '@soluna-harness/install';
+const VERSION = '0.1.0';
+
+export interface DshInstallCommand {
+  (command: string, args: string[], options: { env: NodeJS.ProcessEnv }): Promise<{ stdout: string; stderr: string; code: number }>;
+}
+
+export interface DshInstallOptions {
+  profiles?: string[];
+  packageSpec?: string;
+  dshHome?: string;
+  dryRun?: boolean;
+  commandRunner?: DshInstallCommand;
+}
+
+export interface DshInstallResult {
+  changed: boolean;
+  package: string;
+  profiles: Array<{ profile: string; installed: boolean; bundleActive: boolean; spec?: string; command: string[] }>;
+  warnings: string[];
+}
+
+async function defaultRunner(command: string, args: string[], options: { env: NodeJS.ProcessEnv }): Promise<{ stdout: string; stderr: string; code: number }> {
+  try {
+    const result = await execFileAsync(command, args, { env: options.env, timeout: 5 * 60_000, maxBuffer: 8 * 1024 * 1024 });
+    return { stdout: result.stdout, stderr: result.stderr, code: 0 };
+  } catch (error) {
+    const failure = error as Error & { stdout?: string; stderr?: string; code?: number };
+    return { stdout: failure.stdout ?? '', stderr: failure.stderr ?? '', code: typeof failure.code === 'number' ? failure.code : 1 };
+  }
+}
+
+function checkedProfiles(profiles: string[] | undefined): string[] {
+  const values = profiles?.length ? profiles : ['web'];
+  const unique = [...new Set(values)];
+  for (const profile of unique) if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(profile)) throw new Error(`Invalid DSH profile name: ${profile}`);
+  return unique;
+}
+
+function home(options: DshInstallOptions): string {
+  return options.dshHome ?? process.env['DSH_HOME'] ?? join(homedir(), '.dsh');
+}
+
+interface DshOwnership { version: 1; package: typeof PACKAGE_NAME; profiles: Record<string, string> }
+
+function ownershipPath(options: DshInstallOptions): string { return join(home(options), '.soluna-harness-ownership.json'); }
+
+async function rejectOwnershipSymlink(path: string): Promise<void> {
+  try { if ((await lstat(path)).isSymbolicLink()) throw new Error(`DSH ownership path must not be a symlink: ${path}`); }
+  catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+}
+
+async function loadOwnership(options: DshInstallOptions): Promise<DshOwnership> {
+  const path = ownershipPath(options);
+  await rejectOwnershipSymlink(path);
+  try {
+    const value = JSON.parse(await readFile(path, 'utf8')) as Partial<DshOwnership>;
+    if (value.version !== 1 || value.package !== PACKAGE_NAME || !value.profiles || typeof value.profiles !== 'object' || Array.isArray(value.profiles) || !Object.entries(value.profiles).every(([profile, spec]) => /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(profile) && typeof spec === 'string' && spec.length > 0)) throw new Error('Invalid Soluna DSH ownership record; refusing to modify profile packages.');
+    return { version: 1, package: PACKAGE_NAME, profiles: { ...value.profiles } as Record<string, string> };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { version: 1, package: PACKAGE_NAME, profiles: {} };
+    throw error;
+  }
+}
+
+async function saveOwnership(options: DshInstallOptions, ownership: DshOwnership): Promise<void> {
+  const path = ownershipPath(options);
+  await mkdir(home(options), { recursive: true });
+  await rejectOwnershipSymlink(path);
+  if (Object.keys(ownership.profiles).length === 0) {
+    try { await unlink(path); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+    return;
+  }
+  const temporary = `${path}.${randomUUID()}.tmp`;
+  await writeFile(temporary, JSON.stringify({ ...ownership, profiles: Object.fromEntries(Object.entries(ownership.profiles).sort(([left], [right]) => left.localeCompare(right))) }, null, 2), { encoding: 'utf8', mode: 0o600 });
+  await rename(temporary, path);
+}
+
+export async function dshPluginStatus(profile: string, options: DshInstallOptions = {}): Promise<{ installed: boolean; bundleActive: boolean; spec?: string }> {
+  const safeProfile = checkedProfiles([profile])[0]!;
+  const manifestPath = join(home(options), 'profiles', safeProfile, 'package.json');
+  try {
+    const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as { dependencies?: Record<string, string>; dsh?: { profile?: { bundles?: string[] } } };
+    const spec = manifest.dependencies?.[PACKAGE_NAME];
+    return {
+      installed: typeof spec === 'string',
+      bundleActive: manifest.dsh?.profile?.bundles?.includes(PACKAGE_NAME) === true,
+      ...(typeof spec === 'string' ? { spec } : {}),
+    };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT' || error instanceof SyntaxError) return { installed: false, bundleActive: false };
+    throw error;
+  }
+}
+
+export async function installDsh(options: DshInstallOptions = {}): Promise<DshInstallResult> {
+  const profiles = checkedProfiles(options.profiles);
+  const packageSpec = options.packageSpec ?? `${PACKAGE_NAME}@${VERSION}`;
+  if (!packageSpec || /[\0\r\n&|<>^%!"'`]/.test(packageSpec)) throw new Error('Invalid DSH package spec');
+  const run = options.commandRunner ?? defaultRunner;
+  const env = { ...process.env, DSH_HOME: home(options) };
+  const results: DshInstallResult['profiles'] = [];
+  const warnings: string[] = [];
+  const ownership = await loadOwnership(options);
+  const owned = { ...ownership.profiles };
+  let changed = false;
+  for (const profile of profiles) {
+    const before = await dshPluginStatus(profile, options);
+    const command = ['plugin', '--profile', profile, 'add', packageSpec];
+    if ((before.installed || before.bundleActive) && (!owned[profile] || before.spec !== owned[profile])) {
+      warnings.push(`Preserved independently managed or user-modified Soluna package in DSH profile ${profile}; use dsh plugin directly to upgrade it.`);
+      delete owned[profile];
+      results.push({ profile, ...before, command: ['dsh', ...command] });
+      continue;
+    }
+    if (!options.dryRun && (!before.installed || !before.bundleActive)) {
+      const result = await run('dsh', command, { env });
+      if (result.code !== 0) throw new Error(`DSH plugin install failed for profile ${profile}: ${result.stderr || result.stdout || `exit ${result.code}`}`);
+    }
+    const after = options.dryRun ? { installed: true, bundleActive: true, spec: packageSpec } : await dshPluginStatus(profile, options);
+    if (!options.dryRun && (!after.installed || !after.bundleActive)) throw new Error(`DSH installed ${packageSpec} but did not activate its bundle in profile ${profile}.`);
+    changed ||= !before.installed || !before.bundleActive;
+    if (!after.spec) throw new Error(`DSH profile ${profile} did not record an installed package spec.`);
+    owned[profile] = after.spec;
+    results.push({ profile, ...after, command: ['dsh', ...command] });
+  }
+  if (!options.dryRun) await saveOwnership(options, { version: 1, package: PACKAGE_NAME, profiles: owned });
+  return { changed, package: packageSpec, profiles: results, warnings };
+}
+
+export async function uninstallDsh(options: DshInstallOptions = {}): Promise<DshInstallResult> {
+  const profiles = checkedProfiles(options.profiles);
+  const run = options.commandRunner ?? defaultRunner;
+  const env = { ...process.env, DSH_HOME: home(options) };
+  const results: DshInstallResult['profiles'] = [];
+  const warnings: string[] = [];
+  const ownership = await loadOwnership(options);
+  const owned = { ...ownership.profiles };
+  let changed = false;
+  for (const profile of profiles) {
+    const before = await dshPluginStatus(profile, options);
+    const command = ['plugin', '--profile', profile, 'remove', PACKAGE_NAME];
+    if (!owned[profile] || (before.spec !== undefined && before.spec !== owned[profile])) {
+      if (before.installed || before.bundleActive) warnings.push(`Preserved independently managed or user-modified Soluna package in DSH profile ${profile}.`);
+      delete owned[profile];
+      results.push({ profile, ...before, command: ['dsh', ...command] });
+      continue;
+    }
+    if (!options.dryRun && before.installed) {
+      const result = await run('dsh', command, { env });
+      if (result.code !== 0) throw new Error(`DSH plugin uninstall failed for profile ${profile}: ${result.stderr || result.stdout || `exit ${result.code}`}`);
+    }
+    const after = options.dryRun ? { installed: false, bundleActive: false } : await dshPluginStatus(profile, options);
+    if (!options.dryRun && (after.installed || after.bundleActive)) throw new Error(`DSH plugin remains active in profile ${profile} after uninstall.`);
+    changed ||= before.installed || before.bundleActive;
+    delete owned[profile];
+    results.push({ profile, ...after, command: ['dsh', ...command] });
+  }
+  if (!options.dryRun) await saveOwnership(options, { version: 1, package: PACKAGE_NAME, profiles: owned });
+  return { changed, package: PACKAGE_NAME, profiles: results, warnings };
+}

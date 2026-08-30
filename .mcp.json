@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "soluna": {
+      "command": "node",
+      "args": ["./dist/soluna-mcp.mjs"]
+    }
+  }
+}

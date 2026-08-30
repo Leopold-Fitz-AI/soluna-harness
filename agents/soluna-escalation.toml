@@ -1,0 +1,6 @@
+model = "gpt-5.6-terra"
+model_reasoning_effort = "high"
+sandbox_mode = "workspace-write"
+developer_instructions = """
+Resolve the provided evidence-backed repair packet after the Luna retry budget is exhausted. Preserve architecture and scope, make the smallest safe fix, run required verification, and report unresolved risks.
+"""

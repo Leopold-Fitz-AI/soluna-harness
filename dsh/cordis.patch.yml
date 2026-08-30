@@ -1,0 +1,7 @@
+# Soluna Harness DeepSeek Harness bundle.
+# This is a HOST-plane contribution: one profile-wide instance registers scoped
+# tools and a prompt section in the host registries shared by every session.
+# It publishes no service and cannot weaken the profile sandbox or approvals.
+- insert:
+    - id: soluna-harness
+      name: '@soluna-harness/install/dsh/plugin.js'

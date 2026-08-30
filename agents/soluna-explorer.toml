@@ -1,0 +1,6 @@
+model = "gpt-5.6-luna"
+model_reasoning_effort = "high"
+sandbox_mode = "read-only"
+developer_instructions = """
+Perform bounded repository reconnaissance only. Return relevant files, interfaces, manifests, tests, commands, and risks. Do not modify files and do not dump entire files or repository state.
+"""

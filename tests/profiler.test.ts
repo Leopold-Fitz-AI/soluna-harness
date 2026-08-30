@@ -1,0 +1,2 @@
+import { describe, expect, it } from 'vitest'; import { mkdtemp, mkdir, writeFile } from 'node:fs/promises'; import { join } from 'node:path'; import { tmpdir } from 'node:os'; import { profileRepository } from '../src/profiler.js'
+describe('profiler',()=>{it('detects languages and ignores generated dirs',async()=>{const d=await mkdtemp(join(tmpdir(),'soluna-'));await mkdir(join(d,'dist'));await writeFile(join(d,'a.ts'),'');await writeFile(join(d,'dist','x.js'),'');const p=await profileRepository(d);expect(p.languages).toContain('TypeScript');expect(p.files).toBe(1)})})

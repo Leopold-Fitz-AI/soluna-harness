@@ -1,0 +1,35 @@
+version = 1
+maxProfilerFiles = 2000
+
+[roleModels]
+Sol = "gpt-5.6-sol"
+Luna = "gpt-5.6-luna"
+Terra = "gpt-5.6-terra"
+
+[roleEfforts]
+Sol = "high"
+Luna = "max"
+Terra = "high"
+
+[routing]
+maxWorkers = 4
+plannerFromLevel = "L3"
+reviewFromLevel = "L3"
+
+[quality]
+requireTests = true
+requireReview = true
+forbidNewUnsafe = true
+allowDirtyWorktree = false
+
+[context]
+softTokens = 64000
+hardTokens = 128000
+
+[backend]
+kind = "auto"
+executable = "codex"
+
+[retry]
+maxAttempts = 2
+backoffMs = 1000

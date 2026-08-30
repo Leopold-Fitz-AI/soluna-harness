@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://soluna.dev/schemas/review-result.schema.json",
+  "title": "Soluna Review Result",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["taskId", "approved", "findings", "summary"],
+  "properties": {
+    "taskId": {"type": "string", "minLength": 1},
+    "approved": {"type": "boolean"},
+    "findings": {"type": "array", "items": {"type": "string"}},
+    "summary": {"type": "string"}
+  }
+}

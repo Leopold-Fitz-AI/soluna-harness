@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://soluna.dev/schemas/policy.schema.json",
+  "title": "Soluna Policy",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "version": { "type": "integer", "const": 1 },
+    "stateDir": { "type": "string" },
+    "maxProfilerFiles": { "type": "integer", "minimum": 1 },
+    "rates": { "type": "object", "additionalProperties": { "type": "number", "minimum": 0 } },
+    "commands": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "test": { "type": "string" }, "lint": { "type": "string" } }
+    },
+    "roleModels": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "Sol": { "type": "string" }, "Luna": { "type": "string" }, "Terra": { "type": "string" } }
+    },
+    "roleEfforts": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "Sol": { "enum": ["minimal", "low", "medium", "high", "xhigh", "max"] },
+        "Luna": { "enum": ["minimal", "low", "medium", "high", "xhigh", "max"] },
+        "Terra": { "enum": ["minimal", "low", "medium", "high", "xhigh", "max"] }
+      }
+    },
+    "routing": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "maxWorkers": { "type": "integer", "minimum": 1, "maximum": 16 },
+        "plannerFromLevel": { "enum": ["L0", "L1", "L2", "L3", "L4", "L5"] },
+        "reviewFromLevel": { "enum": ["L0", "L1", "L2", "L3", "L4", "L5"] }
+      }
+    },
+    "quality": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "requireTests": { "type": "boolean" },
+        "requireReview": { "type": "boolean" },
+        "forbidNewUnsafe": { "type": "boolean" },
+        "allowDirtyWorktree": { "type": "boolean" }
+      }
+    },
+    "context": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "softTokens": { "type": "integer", "minimum": 1 },
+        "hardTokens": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "backend": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "kind": { "enum": ["auto", "codex", "native"] }, "executable": { "type": "string" } }
+    },
+    "retry": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "maxAttempts": { "type": "integer", "minimum": 0 }, "backoffMs": { "type": "integer", "minimum": 0 } }
+    }
+  }
+}
