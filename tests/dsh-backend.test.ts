@@ -28,14 +28,18 @@ const request = { prompt: 'do work', cwd: '/repo', model: 'gpt-5.6-luna', effort
 describe('DshSubagentBackend', () => {
   it('routes execution through the configured DSH provider and validates structured output', async () => {
     const fake = runtime()
-    const backend = new DshSubagentBackend({ runtime: fake.value, clock: () => 10, toolNames: () => ['soluna_run', 'read', 'write', 'bash'] })
+    const backend = new DshSubagentBackend({ runtime: fake.value, clock: () => 10, toolNames: () => ['soluna_future', 'read', 'write', 'bash'] })
     const value = await backend.withParent({ id: 'parent' }, () => backend.execute(request, z.object({ ok: z.boolean() })))
     expect(value.value).toEqual({ ok: true })
     expect(value.diagnostics.command).toEqual(['dsh-subagent', 'spawn', 'openai-codex/gpt-5.6-luna'])
     expect(value.usage.estimated).toBe(true)
     expect(fake.calls).toHaveLength(1)
-    expect(fake.calls[0]?.request).toMatchObject({ agentOptions: { provider: 'openai-codex', model: 'gpt-5.6-luna' } })
-    expect((fake.calls[0]?.request.toolFilter as { deny: string[] }).deny).toContain('soluna_run')
+    expect(fake.calls[0]?.request).toMatchObject({
+      parent: { id: 'parent' },
+      agentOptions: { provider: 'openai-codex', model: 'gpt-5.6-luna' },
+    })
+    expect(fake.calls[0]?.request.toolFilter).toEqual({ allow: ['read', 'write'] })
+    expect(fake.calls[0]?.request.persona).toContain('never attempt to bypass that boundary')
     expect(fake.disposed()).toBe(true)
   })
 
@@ -64,6 +68,32 @@ describe('DshSubagentBackend', () => {
     const backend = new DshSubagentBackend({ runtime: fake.value, toolNames: () => [] })
     await expect(backend.withParent({ id: 'parent' }, () => backend.execute({ ...request, signal: controller.signal }, z.object({ ok: z.boolean() })))).rejects.toThrow('cancelled before dispatch')
     expect(fake.calls).toHaveLength(0)
+  })
+
+  it('forwards caller cancellation to the child signal and disposes the child', async () => {
+    let childSignal: AbortSignal | undefined
+    let disposed = false
+    const backend = new DshSubagentBackend({
+      runtime: {
+        list: () => ['spawn'],
+        async start(_provider, childRequest) {
+          childSignal = childRequest.signal
+          return {
+            id: 'child-1',
+            result: new Promise((_, reject) => childRequest.signal.addEventListener('abort', () => reject(childRequest.signal.reason), { once: true })),
+            async dispose() { disposed = true },
+          }
+        },
+      },
+      toolNames: () => [],
+    })
+    const controller = new AbortController()
+    const execution = backend.withParent({ id: 'parent' }, () => backend.execute({ ...request, signal: controller.signal }, z.object({ ok: z.boolean() })))
+    await new Promise((resolve) => setImmediate(resolve))
+    controller.abort(new Error('caller cancelled'))
+    await expect(execution).rejects.toThrow('caller cancelled')
+    expect(childSignal?.aborted).toBe(true)
+    expect(disposed).toBe(true)
   })
 
   it('enforces the result output byte limit', async () => {

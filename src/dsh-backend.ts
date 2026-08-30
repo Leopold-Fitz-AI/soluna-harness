@@ -7,17 +7,13 @@ import type { ExecutionBackend, ExecutionRequest, ExecutionResult, TokenUsage } 
 export const DEFAULT_DSH_MODEL_PROVIDER = 'openai-codex'
 export const DEFAULT_DSH_SUBAGENT_PROVIDER = 'spawn'
 
-const SOLUNA_TOOL_NAMES = [
-  'soluna_run', 'soluna_plan', 'soluna_submit_plan', 'soluna_dispatch', 'soluna_verify',
-  'soluna_review', 'soluna_resume', 'soluna_status', 'soluna_cancel', 'soluna_doctor',
-] as const
-const READ_ONLY_TOOL_NAMES = new Set([
-  'read', 'read_image', 'glob', 'grep', 'web_search', 'skill', 'list_agents', 'get_goal',
-])
+const READ_ONLY_TOOL_NAMES = new Set(['read', 'read_image', 'glob', 'grep'])
+const IMPLEMENTATION_TOOL_NAMES = new Set(['read', 'read_image', 'glob', 'grep', 'edit', 'write'])
 const routePattern = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/
 
 export interface DshParentAgent {
   readonly id?: unknown
+  readonly session?: { readonly header?: { readonly cwd?: string } }
 }
 
 export interface DshSubagentResult {
@@ -145,9 +141,8 @@ export class DshSubagentBackend implements ExecutionBackend {
     }, timeout)
     const label = `Soluna ${request.model}`
     const visibleTools = [...new Set(this.#toolNames(parent))]
-    const toolFilter = request.sandbox === 'read-only'
-      ? { allow: visibleTools.filter((name) => READ_ONLY_TOOL_NAMES.has(name)) }
-      : { deny: visibleTools.filter((name) => (SOLUNA_TOOL_NAMES as readonly string[]).includes(name)) }
+    const allowedTools = request.sandbox === 'read-only' ? READ_ONLY_TOOL_NAMES : IMPLEMENTATION_TOOL_NAMES
+    const toolFilter = { allow: visibleTools.filter((name) => allowedTools.has(name)) }
     let run: DshSubagentRun | undefined
     let stdout = ''
     try {
@@ -160,7 +155,7 @@ export class DshSubagentBackend implements ExecutionBackend {
         agentOptions: { provider: this.provider, model: request.model },
         outputSchema: dshOutputSchema(schema),
         toolFilter,
-        persona: `You are a bounded Soluna engineering worker running inside DeepSeek Harness. Use the requested ${request.model} model route. The host enforces the ${request.sandbox} tool posture; never attempt to bypass it. Respect the task's file ownership. Do not call any soluna_* tool. Complete the supplied task, use available Harness tools when needed, and finish with the requested structured result. The role policy requests ${request.effort} reasoning effort, but the current DSH child API applies the provider's configured default.`,
+        persona: `You are a bounded Soluna role running inside DeepSeek Harness. Use the requested ${request.model} model route. The host exposes only the tools appropriate for this delegation; never attempt to bypass that boundary, delegate again, manage goals or lifecycle, or interact with the user directly. Stay within the supplied task and explicit context, then finish with the requested structured result. The role policy requests ${request.effort} reasoning effort, but the current DSH child API applies the provider's configured default.`,
       })
       const result = await run.result
       stdout = outputText(result)

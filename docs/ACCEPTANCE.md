@@ -1,6 +1,6 @@
 # Acceptance Evidence
 
-Evidence captured on Codex CLI 0.150.1 and Node.js 24.19.0. Commands run against isolated homes; the developer's real `~/.codex` was not modified by installer acceptance.
+Automated evidence captured on Node.js 24.19.0; the historical Codex and installation evidence below was captured on Codex CLI 0.150.1 using isolated homes. The developer's real `~/.codex` was not modified by installer acceptance.
 
 ## Automated suite
 
@@ -8,7 +8,7 @@ Evidence captured on Codex CLI 0.150.1 and Node.js 24.19.0. Commands run against
 npm run check  PASS
 npm run lint   PASS
 npm test       PASS
-19 test files, 57 tests
+20 test files, 69 tests
 ```
 
 Coverage includes strict schemas/classification, config precedence, DAG cycles/ownership/glob overlap/waves, bounded context/traversal/symlink/secrets, process-safe storage revisions/concurrency, Git dirty-delta and tracked-symlink detection, structured verification argv/symlink/argument policy, installer merge/idempotence/ownership restoration, doctor catalog behavior, MCP in-memory contracts, installed bundled stdio protocol, backend response-schema conversion and usage, and orchestration plan/build/repair/review paths.
@@ -63,26 +63,28 @@ The isolated home intentionally had no authentication, so doctor truthfully retu
 
 Uninstall then removed the plugin and marketplace registration, restored owned config values, deleted all unchanged hash-owned payload files, removed ownership state, and left no installed plugin. Installer unit tests separately verify that settings modified by the user after install are preserved.
 
-## DeepSeek Harness native plugin acceptance
+## DeepSeek Harness router acceptance
 
-Validated against `dsh 0.1.0-rc.7` with the installed rc.8 Cordis/tool packages, using only isolated `DSH_HOME` directories:
+The focused DSH coverage validates the lightweight integration contract:
 
-- `dsh plugin --profile web add .` reconciled `@soluna-harness/install` into the profile bundle list.
-- Both linked-checkout and packed-tarball installs composed `@soluna-harness/install/dsh/plugin.js` successfully.
-- A real headless DSH process mounted the packed bundle without service, schema, or lifecycle errors.
-- A real DSH model invoked native `soluna_status`; the tool returned an array and the model emitted the exact acceptance marker `DSH_SOLUNA_STATUS_OK`.
-- The Soluna CLI installed, recorded ownership, reported, composed, and uninstalled the DSH profile bundle in an isolated home; independently managed dependencies are preserved.
-- Unit coverage validates all ten native tool registrations, the prompt section, output contracts, unsafe profile rejection, DSH-specific doctor logic, and propagation of DSH tool cancellation into planner execution.
+- exactly two native tools are registered: `soluna_sol` and `soluna_luna`;
+- Sol accepts `task` and optional `context`, inherits workspace/authority lineage, and routes read-only planning/analysis to `gpt-5.6-sol`;
+- Luna accepts `task` and optional `plan` and `context`, inherits workspace/authority lineage, and routes bounded implementation to `gpt-5.6-luna`;
+- Sol and Luna tool allowlists exclude delegation, workflows, goals, lifecycle control, user interaction, and unrelated host tools;
+- missing session cwd or tool-schema enumeration fails closed;
+- the role policy requests high/max reasoning, while current DSH child options apply the provider-configured effort;
+- fake-runtime unit coverage validates structured results, prompt guidance, provider routing, tool-filter policy, cancellation, and output bounds; it does not claim live Harness sandbox integration;
+- standalone MCP compatibility tests (`tests/server.test.ts` and bundled stdio coverage) continue to confirm the existing orchestration tool surface.
 
-No shipped DSH preset, host sandbox, approval policy, or real profile was modified. Temporary copied acceptance credentials were removed immediately after the isolated run.
+These tests do not claim live DSH model execution or package/profile acceptance. The front Harness agent remains the owner of complexity, tests, review, interaction, approvals, cancellation, and lifecycle; DSH does not persist or orchestrate runs.
 
 ## Package acceptance
 
-`npm pack` runs a clean build and complete test suite. The validated package contains 104 release files: the CLI, unbundled library output, self-contained bundled MCP runtime, Codex manifest and local-runtime `.mcp.json`, the DSH bundle patch and native Cordis plugin, six agents, four skills, schemas, hooks, policy template, README, and MIT license. Stale `dist/src` artifacts are prevented by a clean-first build.
+`npm pack` runs a clean build and complete test suite. The validated package contains 108 release files: the CLI, unbundled library output, self-contained bundled MCP runtime, Codex manifest and local-runtime `.mcp.json`, the DSH bundle patch and native Cordis plugin, six agents, four skills, schemas, hooks, policy template, README, and MIT license. Stale `dist/src` artifacts are prevented by a clean-first build.
 
 ## Explicit boundaries
 
-- DSH v0.1 is a native Cordis tool/prompt integration but deliberately uses the hardened Codex exec backend for Sol/Luna/Terra calls; Codex CLI authentication remains required.
+- DSH v0.1 is a native Cordis two-tool router using in-process DSH children and Codex Connect's `openai-codex` route by default; its standalone Codex CLI/MCP fallback remains separate.
 - Native Codex mode is a cooperative public protocol because Codex does not expose its native subagent launcher to MCP. Version 0.1 requires one native implementation packet; multi-packet DAG execution uses `codex exec`.
 - Writes fail closed for non-Git or symlink-bearing workspaces. Dirty Git worktrees also fail by default and require an explicit reduced-guarantee policy opt-in.
 - Verification executes allowlisted repository build/test systems. Arguments are constrained against eval/config-root/traversal escapes, but repository scripts themselves are trusted code and run with the MCP process's OS permissions.

@@ -9,10 +9,10 @@
 [![CI](https://github.com/Leopold-Fitz-AI/soluna-harness/actions/workflows/ci.yml/badge.svg)](https://github.com/Leopold-Fitz-AI/soluna-harness/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-7c3aed.svg)](LICENSE)
 [![Node.js 20+](https://img.shields.io/badge/node-%3E%3D20-339933?logo=node.js&logoColor=white)](package.json)
-[![Tests: 57 passing](https://img.shields.io/badge/tests-57%20passing-22c55e.svg)](docs/ACCEPTANCE.md)
+[![Tests: 68 passing](https://img.shields.io/badge/tests-68%20passing-22c55e.svg)](docs/ACCEPTANCE.md)
 [![Codex + DSH](https://img.shields.io/badge/hosts-Codex%20%2B%20DeepSeek%20Harness-111827.svg)](#two-native-integration-surfaces)
 
-A persistent, policy-driven software-engineering orchestrator for **OpenAI Codex CLI** and **DeepSeek Harness**.
+A policy-driven engineering toolkit with two integration surfaces: a persisted orchestrator for **OpenAI Codex CLI/MCP**, and a lightweight two-tool router for **DeepSeek Harness**.
 
 [Quick start](#quick-start) · [How it works](#how-it-works) · [Configuration](#configuration) · [Architecture](docs/ARCHITECTURE.md) · [Acceptance evidence](docs/ACCEPTANCE.md)
 
@@ -25,7 +25,7 @@ A persistent, policy-driven software-engineering orchestrator for **OpenAI Codex
 
 Coding agents are good at changing files. Shipping reliable software needs more: scoped plans, explicit ownership, deterministic verification, independent review, bounded retries, cancellation, and evidence you can inspect later.
 
-Soluna turns that engineering discipline into a reusable orchestration layer:
+Soluna turns that engineering discipline into a reusable orchestration layer for the standalone Codex CLI/MCP host. The DSH integration is intentionally narrower: a two-tool model router described below.
 
 | Role | Responsibility | Default route |
 | --- | --- | --- |
@@ -51,7 +51,7 @@ Soluna turns that engineering discipline into a reusable orchestration layer:
 - Node.js `>=20`
 - For Codex CLI/MCP use: an authenticated [Codex CLI](https://github.com/openai/codex) installation (`0.150.1` is the validated baseline)
 - For native DSH use: DeepSeek Harness `0.1.x` (`0.1.0-rc.7` validated), an in-process `spawn` subagent provider, and an authenticated model provider such as Codex Connect's `openai-codex` route
-- Access to configured planning, implementation, and escalation model IDs; availability is deployment-specific
+- Standalone Codex orchestration needs configured Sol/Luna/Terra routes; the DSH router needs only its configured Sol and Luna model IDs
 
 ### Install from source
 
@@ -77,7 +77,7 @@ node dist/cli-entry.js install \
   --platform dsh \
   --dsh-profile web \
   --package-spec "$PWD"
-node dist/cli-entry.js doctor --platform dsh --dsh-profile web
+# Restart the profile, then confirm soluna_sol and soluna_luna appear.
 ```
 
 Or install both at once:
@@ -87,7 +87,8 @@ node dist/cli-entry.js install \
   --platform all \
   --dsh-profile web \
   --package-spec "$PWD"
-node dist/cli-entry.js doctor --platform all --dsh-profile web
+node dist/cli-entry.js doctor --platform codex
+# Restart DSH, then confirm soluna_sol and soluna_luna appear.
 ```
 
 `npm link` exposes the local `soluna` executable; remove it later with `npm unlink -g @soluna-harness/install`. The Codex installer creates a timestamped config backup and records every owned setting/file. The DSH installer delegates package reconciliation to `dsh plugin` and preserves independently managed or user-modified dependencies during uninstall.
@@ -127,18 +128,20 @@ soluna cancel <RUN_ID>           # cancel active work
 
 ## Use it in DeepSeek Harness
 
-After installing the bundle, restart the selected DSH profile. Sessions in that profile receive a scoped orchestration prompt plus ten native tools:
+After installing the bundle, restart the selected DSH profile. The profile adds only two native router tools:
 
 ```text
-soluna_run          soluna_plan          soluna_submit_plan
-soluna_dispatch     soluna_verify        soluna_review
-soluna_resume       soluna_status        soluna_cancel
-soluna_doctor
+soluna_sol   # read-only planning or analysis
+soluna_luna  # implementation under caller permissions
 ```
 
-> In DSH, Sol/Luna/Terra run as native in-process Harness subagents. Their model requests use Codex Connect's `openai-codex` provider by default, so DSH's OAuth connection, agent loop, tools, sandbox, approvals, and cancellation remain authoritative. The external Codex CLI is retained for standalone CLI/MCP use but is not required by this native DSH path. Override the routes with `SOLUNA_DSH_MODEL_PROVIDER` and `SOLUNA_DSH_SUBAGENT_PROVIDER` when needed.
+Keep simple tasks with the front Harness agent. For difficult work, ask `soluna_sol` for a plan, then pass that result as `plan` to `soluna_luna`. Both tools accept a required `task`; Sol also accepts optional `context`, while Luna accepts optional `plan` and `context`. Children inherit workspace and authority lineage, not the front conversation; pass all needed context explicitly.
+
+Sol routes to `gpt-5.6-sol` with read-only repository tools. Luna routes to `gpt-5.6-luna` with only repository read/edit tools and remains bounded by the caller's existing Harness permission policy. The role policy requests high/max reasoning, but current DSH child options apply the provider-configured effort. Native execution uses DSH's in-process child-agent path and Codex Connect's `openai-codex` provider by default. The front Harness agent remains responsible for complexity selection, context, tests, review, user interaction, sandbox and approval decisions, delegation, goals, cancellation, and lifecycle. Override the model-provider route with `SOLUNA_DSH_MODEL_PROVIDER` when needed; the child provider remains fixed to fresh-context `spawn`. The out-of-process `soluna doctor --platform dsh` command cannot observe live Cordis providers; validate the router by confirming both tools after restart and making a small `soluna_sol` call.
 
 ## How it works
+
+The flow below describes the persisted standalone Codex CLI/MCP orchestrator, not the DSH router:
 
 ```mermaid
 flowchart LR
@@ -192,13 +195,13 @@ Each run contains an atomic `run.json` and append-only evidence logs for workers
 ### DeepSeek Harness Cordis bundle
 
 - profile-scoped package bundle;
-- ten native DSH Tool definitions with runtime output schemas;
-- a native `DshSubagentBackend` routed through the active Harness provider (`openai-codex` by default);
-- one scoped system-prompt section;
-- host agent-loop, tool, sandbox, approval, OAuth, lifecycle, and cancellation reuse;
+- exactly two native tools: `soluna_sol` (read-only planning/analysis) and `soluna_luna` (implementation under caller permissions);
+- native in-process child agents routed through DSH's active provider (`openai-codex` / Codex Connect by default);
+- one scoped prompt section that recommends simple-versus-difficult routing;
+- host agent-loop, tool, sandbox, approval, OAuth, and cancellation reuse;
 - no sandbox, approval, credential, or shipped-preset modifications.
 
-Both surfaces share the same schemas, scheduler, persistence, token ledger, verification engine, and safety model.
+The surfaces have different scopes. Standalone Codex CLI/MCP owns the classifier, packet scheduler, verification, review, retries, Terra escalation, and persisted state. DSH supplies only the lightweight Sol/Luna routing plane; the front Harness agent owns complexity, context, tests, review, interaction, approvals, cancellation, and lifecycle.
 
 ## Configuration
 
@@ -265,14 +268,14 @@ Repository test/build scripts remain trusted code and execute with the host proc
 
 ## Verified acceptance
 
-The current release has been exercised beyond unit tests:
+The automated gates for this source tree currently pass. Additional live and installation bullets below are historical evidence from the validated release run and are not a claim of a new live-model or packed-plugin rerun.
 
-- **19 test files / 57 tests** passing;
+- **20 test files / 68 tests** passing;
 - real Sol, Luna Max, and structured backend smoke checks;
 - a full autonomous `Sol → Luna → verification → Sol review` run;
 - isolated Codex install, idempotence, doctor, MCP stdio, and uninstall checks;
-- linked and packed DSH bundle installation;
-- a real DSH model invocation of native `soluna_status`;
+- focused DSH router registration and contract tests;
+- standalone MCP compatibility coverage preserving the existing orchestration tools;
 - final security and product audits with no open P0/P1 findings.
 
 See [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md) for the exact evidence and explicit boundaries.
