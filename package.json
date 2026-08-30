@@ -35,7 +35,7 @@
     "./package.json": "./package.json"
   },
   "bin": {
-    "soluna": "./dist/cli-entry.js"
+    "soluna": "dist/cli-entry.js"
   },
   "files": [
     "dist",
